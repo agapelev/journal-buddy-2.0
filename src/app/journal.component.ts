@@ -1,9 +1,10 @@
 // Copyright 2026 - Основной компонент управления дневником Льва
-import { Component, inject, Input, signal, ViewChild, ElementRef, ViewEncapsulation } from '@angular/core';
+import { Component, inject, Input, ViewChild, ElementRef, ViewEncapsulation } from '@angular/core';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { EntryComponent } from './entry.component';
-import { GoogleGenerativeAI } from '@google/generative-ai';
 import { JournalEntries } from './journal-entries';
 import { FormsModule } from '@angular/forms';
+import { firstValueFrom } from 'rxjs';
 
 @Component({
     selector: 'app-journal',
@@ -11,31 +12,31 @@ import { FormsModule } from '@angular/forms';
     imports: [EntryComponent, FormsModule],
     template: `
     <div class="header_nav bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
-    <div class="back_button bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200" (click)="goBack()">← К выбору журналов</div>
-    <button class="clear_key_in_journal bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200" (click)="clearApiKeyFromJournal()">🔒 Очистить ключ</button>
-    <div class="journal_title text-blue-600 dark:text-blue-400">Выбран: {{ selected_journal === 'dev_log' ? '🛠 Dev Log' : '🧠 AI Insights' }}</div>
+    <button type="button" class="back_button bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200" (click)="goBack()">← К выбору журналов</button>
+    <button type="button" class="clear_key_in_journal bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200" (click)="clearApiKeyFromJournal()">🔒 Выйти</button>
+    <div class="journal_title text-blue-600 dark:text-blue-400">Выбран: {{ journalTitle }}</div>
     </div>
 
     <div class="add_entry_box bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
     <h3>Записать новое событие</h3>
     <textarea [(ngModel)]="newEntryText" placeholder="Что произошло сегодня в разработке?"></textarea>
-    <button class="save_btn" (click)="addNewEntry()">Сохранить в дневник</button>
+    <button type="button" class="save_btn" (click)="addNewEntry()">Сохранить в дневник</button>
     </div>
 
     <div class="question_box">
-    <div class="error_message" [hidden]="error_message.length == 0">
+    <div class="error_message" [hidden]="error_message.length === 0">
     {{error_message}}
     </div>
     <label for="question">Спросите Gemini о ваших записях</label>
-    <input type="text" name="question" [(ngModel)]="question" (keyup)="inputChanged($event)"
+    <input id="question" type="text" name="question" [(ngModel)]="question" (keyup)="inputChanged($event)"
     placeholder="Например: Какие баги мы исправили вчера?" />
-    <button class="ask_btn" (click)="ask_question()">Спросить Близнецов</button>
+    <button type="button" class="ask_btn" (click)="ask_question()">Спросить Близнецов</button>
 
     <div class="helper_heading">Идеи для вопросов:</div>
     <ul class="helper_list">
-    <li (click)="ask('Сделай краткий обзор моих успехов за последнюю неделю')">Обзор успехов за неделю</li>
-    <li (click)="ask('Какие технические сложности у меня возникали чаще всего?')">Анализ сложностей</li>
-    <li (click)="ask('На основе моих записей, какой следующий шаг в обучении мне стоит сделать?')">Совет по обучению</li>
+    <li><button type="button" class="bg-transparent border-0 p-0 text-inherit underline cursor-pointer text-left" (click)="ask('Сделай краткий обзор моих успехов за последнюю неделю')">Обзор успехов за неделю</button></li>
+    <li><button type="button" class="bg-transparent border-0 p-0 text-inherit underline cursor-pointer text-left" (click)="ask('Какие технические сложности у меня возникали чаще всего?')">Анализ сложностей</button></li>
+    <li><button type="button" class="bg-transparent border-0 p-0 text-inherit underline cursor-pointer text-left" (click)="ask('На основе моих записей, какой следующий шаг в обучении мне стоит сделать?')">Совет по обучению</button></li>
     </ul>
     </div>
 
@@ -43,7 +44,7 @@ import { FormsModule } from '@angular/forms';
     <div class="spinner"></div> Думаю над ответом...
     </div>
 
-    <div class="answer_box" [hidden]="answer.length == 0">
+    <div class="answer_box" [hidden]="answer.length === 0">
     <h1 [hidden]="!valid_answer">Ответ Gemini 3:</h1>
     @for(answerLine of answer.split("\n");track answerLine) {
         <p>{{answerLine}}</p>
@@ -68,11 +69,12 @@ import { FormsModule } from '@angular/forms';
     encapsulation: ViewEncapsulation.None
 })
 export class JournalComponent {
-    @Input() api_key = ""
     @Input() selected_journal = ""
-    @Input() goBack = () => {}
+    @Input() goBack: () => void = () => undefined;
+    @Input() logout: () => Promise<void> = () => Promise.resolve();
 
     journalEntries = inject(JournalEntries);
+    private http = inject(HttpClient);
 
     newEntryText = ""; // Текст новой записи
     question = "";
@@ -81,16 +83,14 @@ export class JournalComponent {
     error_message = "";
     loading = false;
 
-    // Удаляет API ключ из sessionStorage и перезагружает приложение
+    get journalTitle(): string {
+        if (this.selected_journal === 'dev_log') return '🛠 Dev Log';
+        if (this.selected_journal === 'shekinah') return '⛪ Mission Shekinah';
+        return '🧠 AI Insights';
+    }
+
     clearApiKeyFromJournal() {
-        try {
-            sessionStorage.removeItem('gemini_api_key_session');
-            console.log('✅ API ключ удалён из sessionStorage. Перезагружаю страницу.');
-            // Перезагружаем страницу, чтобы AppComponent заново прочитал состояние
-            location.reload();
-        } catch (e) {
-            console.error('Ошибка при удалении API ключа:', e);
-        }
+        void this.logout();
     }
 
     /**
@@ -129,23 +129,12 @@ export class JournalComponent {
         this.question = question_to_ask;
         this.error_message = "";
         
-        // Проверка API ключа перед запросом
-        if(!this.api_key || this.api_key.trim().length === 0) {
-            this.error_message = "❌ Отсутствует API ключ. Вернитесь на главный экран и введите ключ.";
-            return;
-        }
-        
-        if(this.api_key.trim().length < 20) {
-            this.error_message = "⚠️ API ключ слишком короткий. Проверьте его правильность.";
-            return;
-        }
-
         this.loading = true;
         const today = new Date().toLocaleDateString('ru-RU');
 
         let prompt = `Сегодня: ${today}. Ты — мудрый помощник по анализу дневника разработчика. В конце сообщения я дам тебе записи. Ответь кратко на вопрос: ${question_to_ask}. Если записей много, используй список. Вот записи:\n`;
 
-        for(let entry of this.journalEntries.getEntries(this.selected_journal)) {
+        for(const entry of this.journalEntries.getEntries(this.selected_journal)) {
             prompt += `${entry.date}\n${entry.entry}\n\n`;
         }
 
@@ -157,9 +146,9 @@ export class JournalComponent {
             this.valid_answer = false;
             this.error_message = "Ошибка при запросе к Gemini";
         } else if(geminiOutput == "-2") {
-            this.answer = "🔴 Ошибка API ключа. Убедитесь, что ключ введен правильно и имеет необходимые разрешения. Вернитесь на главный экран и проверьте ключ.";
+            this.answer = "🔴 Сессия завершена. Войдите снова, чтобы продолжить.";
             this.valid_answer = false;
-            this.error_message = "Неверный или истекший API ключ";
+            this.error_message = "Сессия истекла";
         } else {
             this.answer = geminiOutput;
             this.valid_answer = true;
@@ -167,48 +156,22 @@ export class JournalComponent {
     }
 
     async callGemini(prompt: string) {
-        if (!this.api_key || this.api_key.trim().length === 0) {
-            return "-2"; // Ошибка ключа API
-        }
-
-        const genAI = new GoogleGenerativeAI(this.api_key);
-        const model = genAI.getGenerativeModel({ model: 'gemini-3-flash-preview' });
-        
         try {
-            const result = await model.generateContent(prompt);
-            const response = await result.response;
-            const text = response.text();
-            
+            const response = await firstValueFrom(this.http.post<{ text: string }>('/api/ai/ask', { prompt }));
+            const text = response.text;
             if (!text || text.trim().length === 0) {
                 console.warn('Gemini вернул пустой ответ');
                 return "-1";
             }
             
             return text;
-        } catch(error: any) {
+        } catch(error: unknown) {
+            const statusCode = error instanceof HttpErrorResponse ? error.status : 0;
+            if (statusCode === 401) {
+                await this.logout();
+                return "-2";
+            }
             console.error('Ошибка при запросе к Gemini:', error);
-            
-            // Более точная диагностика ошибок
-            const errorMessage = error?.message || String(error);
-            const statusCode = error?.status;
-            
-            // Проверяем конкретные причины ошибки
-            if (errorMessage.includes('API key') || errorMessage.includes('API_KEY_INVALID') || statusCode === 401) {
-                console.error('🔴 Ошибка валидации API ключа. Проверьте правильность ключа.');
-                return "-2";
-            }
-            
-            if (errorMessage.includes('quota') || statusCode === 429) {
-                console.error('⚠️ Исчерпана квота запросов. Попробуйте позже.');
-                return "-1";
-            }
-            
-            if (statusCode === 403) {
-                console.error('🚫 Доступ запрещен. Проверьте разрешения API ключа.');
-                return "-2";
-            }
-            
-            console.error('❌ Неизвестная ошибка:', errorMessage);
             return "-1";
         }
     }
@@ -218,7 +181,7 @@ export class JournalComponent {
      */
     exportEntries() {
         const entries = this.journalEntries.getEntries(this.selected_journal);
-        const journalName = this.selected_journal === 'dev_log' ? 'Dev Log' : 'AI Insights';
+        const journalName = this.journalTitle;
         
         const dataToExport = {
             version: '1.0',

@@ -1,6 +1,7 @@
 // Copyright 2026 - Бортовой журнал Льва: Хроники Технологий и ИИ
-import { Injectable, signal, effect } from "@angular/core"
-import { HttpClient } from "@angular/common/http";
+import { Injectable, inject, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
 
 export interface JournalEntry {
     date: string;
@@ -9,7 +10,7 @@ export interface JournalEntry {
 
 interface StoredEntries {
     dev_log: JournalEntry[];
-    shekinah: JournalEntry[]; // Добавил в интерфейс
+    shekinah: JournalEntry[];
     ai_insights: JournalEntry[];
     lastUpdated?: string;
 }
@@ -19,7 +20,8 @@ export class JournalEntries {
     private readonly STORAGE_KEY_DEV = 'journal_dev_log';
     private readonly STORAGE_KEY_SHE = 'journal_shekinah';
     private readonly STORAGE_KEY_AI = 'journal_ai_insights';
-    private currentApiKey: string = '';
+    private isSessionActive = false;
+    private http = inject(HttpClient);
 
     // Дефолтные записи
     private readonly DEFAULT_DEV_LOG: JournalEntry[] = [
@@ -46,58 +48,33 @@ export class JournalEntries {
     private dev_log_signal = signal<JournalEntry[]>([]);
     private shekinah_signal = signal<JournalEntry[]>([]);
     private ai_insights_signal = signal<JournalEntry[]>([]);
-    private isInitialized = false;
     private isLoading = signal(false);
     private isSaving = signal(false);
 
-    constructor(private http: HttpClient) {
+    constructor() {
         this.loadFromLocalStorage();
-        this.isInitialized = true;
-
-        // 💾 Автоматически сохраняем на сервер при изменении сигналов
-        effect(() => {
-            if (!this.isInitialized || !this.currentApiKey) return;
-            this.dev_log_signal();
-            console.log('💾 Синхро Dev Log на сервер');
-            this.saveToServer();
-        });
-
-        effect(() => {
-            if (!this.isInitialized || !this.currentApiKey) return;
-            this.ai_insights_signal();
-            console.log('💾 Синхро AI Insights на сервер');
-            this.saveToServer();
-        });
-
-        effect(() => {
-            if (!this.isInitialized || !this.currentApiKey) return;
-            this.shekinah_signal();
-            console.log('⛪ Синхро Mission Shekinah на сервер');
-            this.saveToServer();
-        });
     }
 
-    async initializeWithApiKey(apiKey: string) {
-        this.currentApiKey = apiKey;
-        console.log('🔑 Инициализирую со следующим API key');
+    async initializeAuthenticatedSession() {
         await this.loadFromServer();
+        this.isSessionActive = true;
+    }
+
+    endAuthenticatedSession() {
+        this.isSessionActive = false;
     }
 
     private async loadFromServer() {
-        if (!this.currentApiKey) return;
-
         try {
             this.isLoading.set(true);
-            const response = await this.http.get<StoredEntries>('/api/entries/load', {
-                params: { apiKey: this.currentApiKey }
-            }).toPromise();
+            const response = await firstValueFrom(this.http.get<StoredEntries>('/api/entries/load'));
 
             if (response) {
-                this.dev_log_signal.set(response.dev_log || this.DEFAULT_DEV_LOG);
-                this.shekinah_signal.set(response.shekinah || this.DEFAULT_SHEKINAH);
-                this.ai_insights_signal.set(response.ai_insights || this.DEFAULT_AI_INSIGHTS);
+                this.dev_log_signal.set(response.dev_log?.length ? response.dev_log : this.DEFAULT_DEV_LOG);
+                this.shekinah_signal.set(response.shekinah?.length ? response.shekinah : this.DEFAULT_SHEKINAH);
+                this.ai_insights_signal.set(response.ai_insights?.length ? response.ai_insights : this.DEFAULT_AI_INSIGHTS);
 
-                this.fallbackToLocalStorage(); // Обновляем кэш
+                this.fallbackToLocalStorage();
             }
         } catch (error) {
             console.error('❌ Ошибка при загрузке с сервера:', error);
@@ -117,7 +94,7 @@ export class JournalEntries {
 
             const aiStored = localStorage.getItem(this.STORAGE_KEY_AI);
             this.ai_insights_signal.set(aiStored ? JSON.parse(aiStored) : this.DEFAULT_AI_INSIGHTS);
-        } catch (error) {
+        } catch {
             this.dev_log_signal.set(this.DEFAULT_DEV_LOG);
             this.shekinah_signal.set(this.DEFAULT_SHEKINAH);
             this.ai_insights_signal.set(this.DEFAULT_AI_INSIGHTS);
@@ -125,17 +102,16 @@ export class JournalEntries {
     }
 
     private async saveToServer() {
-        if (!this.currentApiKey) return;
+        if (!this.isSessionActive) return;
 
         try {
             this.isSaving.set(true);
-            await this.http.post('/api/entries/save', {
-                apiKey: this.currentApiKey,
+            await firstValueFrom(this.http.post('/api/entries/save', {
                 dev_log: this.dev_log_signal(),
-                                 shekinah: this.shekinah_signal(),
-                                 ai_insights: this.ai_insights_signal()
-            }).toPromise();
-        } catch (error) {
+                shekinah: this.shekinah_signal(),
+                ai_insights: this.ai_insights_signal()
+            }));
+        } catch {
             this.fallbackToLocalStorage();
         } finally {
             this.isSaving.set(false);
@@ -164,6 +140,7 @@ export class JournalEntries {
             this.ai_insights_signal.update(e => [entry, ...e]);
         }
         this.fallbackToLocalStorage();
+        void this.saveToServer();
     }
 
     private blank_entries = [{ "date": "2026-02-08", "entry": "Здесь пока пусто." }];

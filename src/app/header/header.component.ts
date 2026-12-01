@@ -1,11 +1,10 @@
 import { Component, inject, ViewEncapsulation } from '@angular/core';
-import { CommonModule } from '@angular/common';
 import { ThemeService } from '../theme.service';
 
 @Component({
   selector: 'app-header',
   standalone: true,
-  imports: [CommonModule],
+  imports: [],
   template: `
   <header class="main-header">
   <div class="header-content">
@@ -17,9 +16,11 @@ import { ThemeService } from '../theme.service';
   </div>
   <nav class="header-nav">
   <ul>
-  <li *ngFor="let link of navLinks">
+  @for (link of navLinks; track link.url) {
+  <li>
   <a [href]="link.url" target="_blank" rel="noopener">{{ link.label }}</a>
   </li>
+  }
   </ul>
   </nav>
   <div class="header-right">

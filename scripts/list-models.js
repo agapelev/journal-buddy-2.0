@@ -1,24 +1,19 @@
-const { GoogleGenerativeAI } = require("@google/generative-ai");
-
-// Получаем API ключ из переменной окружения или аргументов
-const args = process.argv.slice(2);
-const keyArg = args.find(a => a.startsWith('--key='));
-const API_KEY = keyArg ? keyArg.split('=')[1] : process.env.GOOGLE_API_KEY;
+// Получаем API ключ только из переменной окружения
+const API_KEY = process.env.GEMINI_API_KEY;
 
 if (!API_KEY) {
     console.error("\x1b[31m%s\x1b[0m", "❌ Ошибка: API ключ не найден!");
-    console.log("\nИспользование:");
-    console.log("  node scripts/list-models.js --key=ВАШ_КЛЮЧ");
+    console.log("\nУстанови GEMINI_API_KEY в окружении и повтори запуск.");
     process.exit(1);
 }
-
-const genAI = new GoogleGenerativeAI(API_KEY);
 
 async function listAllModels() {
     try {
         console.log("🔍 Начинаю поиск доступных моделей в чертогах Google...\n");
 
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${API_KEY}`);
+        const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', {
+            headers: { 'x-goog-api-key': API_KEY }
+        });
         const data = await response.json();
 
         if (data.models) {

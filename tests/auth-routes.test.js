@@ -1,0 +1,217 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  clearAllLoginRateLimits,
+  createSessionToken,
+  getJournalStorageKey,
+  getLegacyJournalStorageKey
+} from '../src/server/auth.js';
+
+const { kvMock } = vi.hoisted(() => ({
+  kvMock: {
+    get: vi.fn(),
+    set: vi.fn()
+  }
+}));
+
+vi.mock('@vercel/kv', () => ({ kv: kvMock }));
+
+import loginHandler from '../api/auth/login.js';
+import sessionHandler from '../api/auth/session.js';
+import logoutHandler from '../api/auth/logout.js';
+import askHandler from '../api/ai/ask.js';
+import loadEntriesHandler from '../api/entries/load.js';
+import saveEntriesHandler from '../api/entries/save.js';
+
+function makeResponse() {
+  return {
+    headers: {},
+    statusCode: 200,
+    setHeader(name, value) {
+      this.headers[name] = value;
+    },
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      return this;
+    }
+  };
+}
+
+function makeRequest(method, body = {}, extraHeaders = {}) {
+  return {
+    method,
+    body,
+    headers: {
+      host: 'journal.example.test',
+      origin: 'https://journal.example.test',
+      'x-forwarded-proto': 'https',
+      ...extraHeaders
+    }
+  };
+}
+
+describe('Vercel authentication routes', () => {
+  beforeEach(() => {
+    clearAllLoginRateLimits();
+    kvMock.get.mockReset();
+    kvMock.set.mockReset();
+    vi.stubEnv('GEMINI_API_KEY', 'configured-test-key');
+    vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    clearAllLoginRateLimits();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('does not call Google or set a session cookie for an identity mismatch', async () => {
+    const req = makeRequest('POST', { apiKey: 'wrong-test-key' });
+    const res = makeResponse();
+
+    await loginHandler(req, res);
+
+    expect(res.statusCode).toBe(401);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(res.headers['Set-Cookie']).toBeUndefined();
+  });
+
+  it('sets the session cookie only after Google accepts the matching key', async () => {
+    fetch.mockResolvedValue(Response.json({ models: [{ name: 'models/test' }] }));
+    const req = makeRequest('POST', { apiKey: 'configured-test-key' });
+    const res = makeResponse();
+
+    await loginHandler(req, res);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ authenticated: true });
+    expect(res.headers['Set-Cookie']).toContain('HttpOnly');
+    expect(res.headers['Set-Cookie']).toContain('SameSite=Strict');
+    expect(res.headers['Set-Cookie']).toContain('Secure');
+    expect(res.headers['Set-Cookie']).not.toContain('configured-test-key');
+  });
+
+  it('does not issue a session if Google verification is unavailable', async () => {
+    fetch.mockRejectedValue(new Error('offline'));
+    const res = makeResponse();
+
+    await loginHandler(makeRequest('POST', { apiKey: 'configured-test-key' }), res);
+
+    expect(res.statusCode).toBe(503);
+    expect(res.headers['Set-Cookie']).toBeUndefined();
+  });
+
+  it('fails closed when the server key is not configured', async () => {
+    vi.stubEnv('GEMINI_API_KEY', '');
+    const res = makeResponse();
+
+    await loginHandler(makeRequest('POST', { apiKey: 'configured-test-key' }), res);
+
+    expect(res.statusCode).toBe(503);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(res.headers['Set-Cookie']).toBeUndefined();
+  });
+
+  it('restores a valid session and expires it on logout', async () => {
+    fetch.mockResolvedValue(Response.json({ models: [{ name: 'models/test' }] }));
+    const loginResponse = makeResponse();
+    await loginHandler(makeRequest('POST', { apiKey: 'configured-test-key' }), loginResponse);
+    const cookie = loginResponse.headers['Set-Cookie'].split(';')[0];
+    const token = cookie.slice(cookie.indexOf('=') + 1);
+
+    const sessionResponse = makeResponse();
+    sessionHandler(makeRequest('GET', {}, { cookie: `journal_session=${token}` }), sessionResponse);
+    expect(sessionResponse.body).toEqual({ authenticated: true });
+
+    const logoutResponse = makeResponse();
+    logoutHandler(makeRequest('POST'), logoutResponse);
+    expect(logoutResponse.statusCode).toBe(200);
+    expect(logoutResponse.headers['Set-Cookie']).toContain('Max-Age=0');
+  });
+
+  it('rejects cross-origin login attempts', async () => {
+    const req = makeRequest('POST', { apiKey: 'configured-test-key' }, { origin: 'https://attacker.example' });
+    const res = makeResponse();
+
+    await loginHandler(req, res);
+
+    expect(res.statusCode).toBe(403);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('rate limits repeated failed login attempts with 429', async () => {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const res = makeResponse();
+      await loginHandler(makeRequest('POST', { apiKey: 'wrong-test-key' }), res);
+      expect(res.statusCode).toBe(401);
+    }
+
+    const blockedRes = makeResponse();
+    await loginHandler(makeRequest('POST', { apiKey: 'configured-test-key' }), blockedRes);
+    expect(blockedRes.statusCode).toBe(429);
+    expect(blockedRes.headers['Retry-After']).toBeDefined();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('protects journal and Gemini APIs from requests without a session', async () => {
+    const loadResponse = makeResponse();
+    await loadEntriesHandler(makeRequest('GET'), loadResponse);
+    expect(loadResponse.statusCode).toBe(401);
+
+    const saveResponse = makeResponse();
+    await saveEntriesHandler(makeRequest('POST', { dev_log: [] }), saveResponse);
+    expect(saveResponse.statusCode).toBe(401);
+
+    const askResponse = makeResponse();
+    await askHandler(makeRequest('POST', { prompt: 'test' }), askResponse);
+    expect(askResponse.statusCode).toBe(401);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('saves and loads all three journals using hashed storage keys with legacy fallback', async () => {
+    const token = createSessionToken('configured-test-key');
+    const validCookie = `journal_session=${token}`;
+
+    const saveRes = makeResponse();
+    await saveEntriesHandler(
+      makeRequest('POST', {
+        dev_log: [{ date: '2026-12-01', entry: 'Dev entry' }, { bad: true }],
+        shekinah: [{ date: '2026-12-01', entry: 'Shekinah entry' }],
+        ai_insights: [{ date: '2026-12-01', entry: 'AI entry' }]
+      }, { cookie: validCookie }),
+      saveRes
+    );
+
+    expect(saveRes.statusCode).toBe(200);
+    expect(kvMock.set).toHaveBeenCalledTimes(1);
+    const [savedKey, savedJson] = kvMock.set.mock.calls[0];
+    expect(savedKey).toBe(getJournalStorageKey('configured-test-key'));
+    const parsedSaved = JSON.parse(savedJson);
+    expect(parsedSaved.dev_log).toEqual([{ date: '2026-12-01', entry: 'Dev entry' }]);
+    expect(parsedSaved.shekinah).toEqual([{ date: '2026-12-01', entry: 'Shekinah entry' }]);
+    expect(parsedSaved.ai_insights).toEqual([{ date: '2026-12-01', entry: 'AI entry' }]);
+
+    kvMock.get
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        dev_log: [{ date: '2026-02-08', entry: 'Legacy' }],
+        ai_insights: []
+      });
+
+    const loadRes = makeResponse();
+    await loadEntriesHandler(makeRequest('GET', {}, { cookie: validCookie }), loadRes);
+
+    expect(loadRes.statusCode).toBe(200);
+    expect(kvMock.get).toHaveBeenNthCalledWith(1, getJournalStorageKey('configured-test-key'));
+    expect(kvMock.get).toHaveBeenNthCalledWith(2, getLegacyJournalStorageKey('configured-test-key'));
+    expect(loadRes.body).toEqual({
+      dev_log: [{ date: '2026-02-08', entry: 'Legacy' }],
+      shekinah: [],
+      ai_insights: [],
+      lastUpdated: null
+    });
+  });
+});

@@ -1,4 +1,10 @@
 import { kv } from '@vercel/kv';
+import {
+  getGeminiApiKey,
+  getJournalStorageKey,
+  getLegacyJournalStorageKey,
+  hasValidSession
+} from '../../src/server/auth.js';
 
 export default async function handler(req, res) {
   // Только GET запросы
@@ -6,33 +12,41 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  res.setHeader('Cache-Control', 'private, no-store');
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    return res.status(503).json({ error: 'Authorization is not configured' });
+  }
+  if (!hasValidSession(req, apiKey)) {
+    return res.status(401).json({ error: 'Authentication required' });
+  }
+
   try {
-    const { apiKey } = req.query;
-
-    // Валидация
-    if (!apiKey || typeof apiKey !== 'string') {
-      return res.status(400).json({ error: 'API key is required' });
-    }
-
-    // Создаём тот же ключ как в save
-    const storageKey = `journal_${Buffer.from(apiKey).toString('base64')}`;
-
-    // Загружаем данные из Redis
-    const storedData = await kv.get(storageKey);
+    // Читаем по новому SHA-256 ключу, с фолбэком на прежний base64-ключ
+    const primaryKey = getJournalStorageKey(apiKey);
+    const legacyKey = getLegacyJournalStorageKey(apiKey);
+    const storedData = (await kv.get(primaryKey)) ?? (await kv.get(legacyKey));
 
     if (!storedData) {
-      // Если данных нет, возвращаем пустые массивы
+      // Если данных нет, возвращаем пустые массивы по всем журналам
       return res.status(200).json({
         dev_log: [],
+        shekinah: [],
         ai_insights: [],
         lastUpdated: null,
       });
     }
 
     // Парсим JSON данные
-    const entries = typeof storedData === 'string' 
+    const parsed = typeof storedData === 'string' 
       ? JSON.parse(storedData) 
       : storedData;
+    const entries = {
+      dev_log: Array.isArray(parsed?.dev_log) ? parsed.dev_log : [],
+      shekinah: Array.isArray(parsed?.shekinah) ? parsed.shekinah : [],
+      ai_insights: Array.isArray(parsed?.ai_insights) ? parsed.ai_insights : [],
+      lastUpdated: parsed?.lastUpdated ?? null,
+    };
 
     res.status(200).json(entries);
   } catch (error) {

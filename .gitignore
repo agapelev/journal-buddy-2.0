@@ -38,3 +38,5 @@ scripts/*.local.js
 # Logs
 logs/
 *.log
+.vercel
+.env*
