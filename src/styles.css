@@ -850,9 +850,10 @@ body.dark .theme-toggle-button {
   color: #f1f5f9;
 }
 
-/* Adjust main content padding to not be hidden by fixed header */
+/* Adjust main content padding to not be hidden by fixed header/footer */
 .main-content {
   padding-top: 80px; /* Height of header + some spacing */
+  padding-bottom: 96px; /* Space for fixed footer */
 }
 
 @media (max-width: 768px) {
@@ -876,5 +877,6 @@ body.dark .theme-toggle-button {
 
   .main-content {
     padding-top: 70px;
+    padding-bottom: 120px;
   }
 }

@@ -9,6 +9,7 @@ import {
 export default async function handler(req, res) {
   // Только GET запросы
   if (req.method !== 'GET') {
+    res.setHeader('Allow', 'GET');
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
@@ -52,8 +53,7 @@ export default async function handler(req, res) {
   } catch (error) {
     console.error('Error loading entries:', error);
     res.status(500).json({ 
-      error: 'Failed to load entries',
-      details: error.message
+      error: 'Failed to load entries'
     });
   }
 }

@@ -23,20 +23,20 @@ import { firstValueFrom } from 'rxjs';
           </p>
         </div>
 
-        <!-- Индикатор двух этапов серверной проверки без раскрытия провайдера -->
+        <!-- Описание двух ступеней серверной проверки без раскрытия провайдера -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-6 text-xs">
           <div
             class="rounded-xl px-3.5 py-2.5 border transition-colors"
             [ngClass]="stageBadgeClass()"
           >
-            <div class="font-bold uppercase tracking-wider text-[10px] opacity-80">Этап I • Идентичность</div>
+            <div class="font-bold uppercase tracking-wider text-[10px] opacity-80">Ступень I • Идентичность</div>
             <div class="mt-0.5 font-medium">Сверка с серверным эталоном</div>
           </div>
           <div
             class="rounded-xl px-3.5 py-2.5 border transition-colors"
             [ngClass]="stageBadgeClass()"
           >
-            <div class="font-bold uppercase tracking-wider text-[10px] opacity-80">Этап II • Подлинность</div>
+            <div class="font-bold uppercase tracking-wider text-[10px] opacity-80">Ступень II • Подлинность</div>
             <div class="mt-0.5 font-medium">Проверка действительности ключа</div>
           </div>
         </div>
@@ -124,9 +124,6 @@ export class AuthGateComponent implements OnDestroy {
   stageBadgeClass(): string {
     if (this.isUnlocked()) {
       return 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300';
-    }
-    if (this.isLoggingIn()) {
-      return 'bg-cyan-50 dark:bg-cyan-950/40 border-cyan-300 dark:border-cyan-700 text-cyan-800 dark:text-cyan-300 animate-pulse';
     }
     return 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300';
   }

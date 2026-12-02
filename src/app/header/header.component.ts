@@ -61,9 +61,11 @@ export class HeaderComponent {
   themeService = inject(ThemeService);
 
   navLinks = [
-    { label: 'Shekinah Mission', url: 'https://shekinah-cloud.vercel.app/' },
-    { label: 'School of Christ', url: 'https://mission-shekinah.vercel.app/' },
-    { label: 'Shekinah Blog', url: 'https://shekinah-blog.vercel.app/' },
+    { label: 'Shekinah Mission', url: 'https://citadel-cloud.pages.dev/' },
+    { label: 'Citadel Spirit', url: 'https://citadel-spirit.pages.dev/' },
+    { label: 'School of Christ', url: 'https://citadel-school.pages.dev/' },
+    { label: 'Shekinah Blog', url: 'https://spirit-journal.netlify.app/' },
+    { label: 'PIM', url: 'https://citadel-oracle.vercel.app/' },
     { label: 'AI', url: 'https://ai.dessyatykh.workers.dev/' },
   ];
 }

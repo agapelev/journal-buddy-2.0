@@ -34,10 +34,17 @@ function loadEnvFiles() {
   }
 
   for (const [key, value] of Object.entries(fileValues)) {
-    if (typeof process.env[key] !== 'string' || !process.env[key]) {
+    // Локальные файлы .env / .env.local имеют приоритет при непустом значении
+    if (value) {
       process.env[key] = value;
     }
   }
+}
+
+function createHttpError(statusCode, message) {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
 }
 
 function readJsonBody(req) {
@@ -48,7 +55,7 @@ function readJsonBody(req) {
     req.on('data', chunk => {
       totalBytes += chunk.length;
       if (totalBytes > MAX_BODY_BYTES) {
-        rejectBody(new Error('Payload too large'));
+        rejectBody(createHttpError(413, 'Payload too large'));
         req.destroy();
         return;
       }
@@ -63,7 +70,7 @@ function readJsonBody(req) {
       try {
         resolveBody(JSON.parse(Buffer.concat(chunks).toString('utf8')));
       } catch {
-        resolveBody({});
+        rejectBody(createHttpError(400, 'Invalid JSON body'));
       }
     });
 
@@ -115,11 +122,30 @@ const server = createServer(async (req, res) => {
     await handler(req, wrappedRes);
   } catch (error) {
     if (!wrappedRes.headersSent) {
-      wrappedRes.status(500).json({ error: error?.message || 'Internal server error' });
+      const statusCode = Number.isInteger(error?.statusCode) ? error.statusCode : 500;
+      const message = statusCode >= 500 ? 'Internal server error' : error.message;
+      wrappedRes.status(statusCode).json({ error: message });
     }
   }
 });
 
+server.on('error', error => {
+  if (error?.code === 'EADDRINUSE') {
+    console.error(`[Local API] Порт ${port} уже занят. Остановите предыдущий процесс или задайте другой LOCAL_API_PORT.`);
+  } else {
+    console.error('[Local API] Ошибка запуска сервера:', error);
+  }
+  process.exit(1);
+});
+
 server.listen(port, '127.0.0.1', () => {
   console.log(`[Local API] Сервер авторизации и журналов слушает http://127.0.0.1:${port}`);
+  if (process.env.GEMINI_API_KEY) {
+    console.log('[Local API] GEMINI_API_KEY загружен из .env/.env.local.');
+  } else {
+    console.warn('[Local API] GEMINI_API_KEY не задан: авторизация вернёт 503. Укажите ключ в .env или .env.local.');
+  }
+  if (!process.env.KV_REST_API_URL || !process.env.KV_REST_API_TOKEN) {
+    console.warn('[Local API] KV_REST_API_URL/KV_REST_API_TOKEN не заданы: синхронизация журналов будет откатываться на localStorage.');
+  }
 });

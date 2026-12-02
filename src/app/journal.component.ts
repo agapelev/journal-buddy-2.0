@@ -3,6 +3,7 @@ import { Component, inject, Input, ViewChild, ElementRef, ViewEncapsulation } fr
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { EntryComponent } from './entry.component';
 import { JournalEntries } from './journal-entries';
+import { NotificationService } from './notification.service';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 
@@ -46,7 +47,7 @@ import { firstValueFrom } from 'rxjs';
 
     <div class="answer_box" [hidden]="answer.length === 0">
     <h1 [hidden]="!valid_answer">Ответ Gemini 3:</h1>
-    @for(answerLine of answer.split("\n");track answerLine) {
+    @for(answerLine of answer.split("\n"); track $index) {
         <p>{{answerLine}}</p>
     }
     </div>
@@ -60,7 +61,7 @@ import { firstValueFrom } from 'rxjs';
 
     <h1 class="journal_entries_header">Летопись событий:</h1>
     <div class="entries_container">
-    @for(entry of journalEntries.getEntries(this.selected_journal);track entry) {
+    @for(entry of journalEntries.getEntries(this.selected_journal); track $index) {
         <app-entry [entry]="entry" />
     }
     </div>
@@ -73,8 +74,11 @@ export class JournalComponent {
     @Input() goBack: () => void = () => undefined;
     @Input() logout: () => Promise<void> = () => Promise.resolve();
 
+    private readonly MAX_PROMPT_CHARS = 30_000;
+
     journalEntries = inject(JournalEntries);
     private http = inject(HttpClient);
+    private notifications = inject(NotificationService);
 
     newEntryText = ""; // Текст новой записи
     question = "";
@@ -93,6 +97,13 @@ export class JournalComponent {
         void this.logout();
     }
 
+    private formatLocalDate(date = new Date()): string {
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const day = String(date.getDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+    }
+
     /**
      * НАЗИДАНИЕ: "Всякий, слышащий слова сии и исполняющий их,
      * уподобится мужу благоразумному" (Мф. 7:24).
@@ -101,7 +112,7 @@ export class JournalComponent {
     addNewEntry() {
         if (!this.newEntryText.trim()) return;
 
-        const today = new Date().toISOString().split('T')[0];
+        const today = this.formatLocalDate();
         const newEntry = {
             date: today,
             entry: `--- \n status: Logged \n --- \n ${this.newEntryText}`
@@ -114,15 +125,15 @@ export class JournalComponent {
 
     inputChanged(e: KeyboardEvent) {
         if(e.key == "Enter") this.ask_question();
-        if(this.question != "") this.error_message = "";
+        if(this.question.trim() != "") this.error_message = "";
     }
 
     async ask_question() {
-        if(this.question == "") {
+        if(this.question.trim() == "") {
             this.error_message = "Пожалуйста, введите вопрос для Gemini.";
             return;
         }
-        await this.ask(this.question);
+        await this.ask(this.question.trim());
     }
 
     async ask(question_to_ask: string) {
@@ -132,10 +143,26 @@ export class JournalComponent {
         this.loading = true;
         const today = new Date().toLocaleDateString('ru-RU');
 
-        let prompt = `Сегодня: ${today}. Ты — мудрый помощник по анализу дневника разработчика. В конце сообщения я дам тебе записи. Ответь кратко на вопрос: ${question_to_ask}. Если записей много, используй список. Вот записи:\n`;
+        const header = `Сегодня: ${today}. Ты — мудрый помощник по анализу дневника разработчика. В конце сообщения я дам тебе записи. Ответь кратко на вопрос: ${question_to_ask}. Если записей много, используй список. Вот записи:\n`;
+        const entries = this.journalEntries.getEntries(this.selected_journal);
+        let prompt = header;
+        let includedCount = 0;
 
-        for(const entry of this.journalEntries.getEntries(this.selected_journal)) {
-            prompt += `${entry.date}\n${entry.entry}\n\n`;
+        for (const entry of entries) {
+            const chunk = `${entry.date}\n${entry.entry}\n\n`;
+            if (prompt.length + chunk.length > this.MAX_PROMPT_CHARS) {
+                break;
+            }
+            prompt += chunk;
+            includedCount += 1;
+        }
+
+        if (includedCount < entries.length) {
+            this.notifications.show(
+                `В контекст вопроса включены последние ${includedCount} из ${entries.length} записей (лимит длины запроса).`,
+                'info',
+                5000
+            );
         }
 
         const geminiOutput = await this.callGemini(prompt);
@@ -149,6 +176,10 @@ export class JournalComponent {
             this.answer = "🔴 Сессия завершена. Войдите снова, чтобы продолжить.";
             this.valid_answer = false;
             this.error_message = "Сессия истекла";
+        } else if(geminiOutput == "-3") {
+            this.answer = "⚠️ Вопрос слишком длинный или некорректный для обработки.";
+            this.valid_answer = false;
+            this.error_message = "Превышен допустимый размер запроса";
         } else {
             this.answer = geminiOutput;
             this.valid_answer = true;
@@ -170,6 +201,9 @@ export class JournalComponent {
             if (statusCode === 401) {
                 await this.logout();
                 return "-2";
+            }
+            if (statusCode === 400) {
+                return "-3";
             }
             console.error('Ошибка при запросе к Gemini:', error);
             return "-1";
@@ -197,11 +231,11 @@ export class JournalComponent {
         
         const link = document.createElement('a');
         link.href = url;
-        link.download = `journal-${this.selected_journal}-${new Date().toISOString().split('T')[0]}.json`;
+        link.download = `journal-${this.selected_journal}-${this.formatLocalDate()}.json`;
         link.click();
         
         URL.revokeObjectURL(url);
-        console.log(`✅ Экспортировано ${entries.length} записей из ${journalName}`);
+        this.notifications.show(`Экспортировано ${entries.length} записей из «${journalName}».`, 'success');
     }
 
     /**
@@ -221,7 +255,6 @@ export class JournalComponent {
         const file = input.files?.[0];
         
         if (!file) {
-            console.warn('Файл не выбран');
             return;
         }
 
@@ -231,22 +264,25 @@ export class JournalComponent {
                 const content = e.target?.result as string;
                 const data = JSON.parse(content);
                 
-                if (data.entries && Array.isArray(data.entries)) {
-                    const importedCount = data.entries.length;
-                    console.log(`✅ Загружено ${importedCount} записей из файла`);
-                    
-                    // Добавляем каждую запись (они автоматически сохранятся в LocalStorage)
-                    for (const entry of data.entries) {
-                        this.journalEntries.addEntryToJournal(this.selected_journal, entry);
+                if (data && Array.isArray(data.entries)) {
+                    const { imported, skipped } = this.journalEntries.importEntriesToJournal(
+                        this.selected_journal,
+                        data.entries
+                    );
+
+                    if (imported === 0) {
+                        this.notifications.show('В файле не найдено корректных записей (нужны поля date и entry).', 'warning');
+                    } else if (skipped > 0) {
+                        this.notifications.show(`Импортировано ${imported} записей (пропущено некорректных: ${skipped}).`, 'warning', 6000);
+                    } else {
+                        this.notifications.show(`Успешно импортировано ${imported} записей!`, 'success');
                     }
-                    
-                    alert(`✅ Успешно импортировано ${importedCount} записей!\n\nЗаписи добавлены в начало журнала.`);
                 } else {
-                    alert('❌ Некорректный формат JSON. Требуется структура: { entries: [...] }');
+                    this.notifications.show('Некорректный формат JSON. Требуется структура: { entries: [...] }', 'error');
                 }
             } catch (error) {
                 console.error('Ошибка при импорте:', error);
-                alert('❌ Ошибка при импорте файла. Проверьте что это корректный JSON.');
+                this.notifications.show('Ошибка при чтении файла. Проверьте, что это корректный JSON.', 'error');
             }
         };
         

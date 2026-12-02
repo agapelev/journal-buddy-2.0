@@ -1,4 +1,4 @@
-const { GoogleGenerativeAI } = require("@google/generative-ai");
+import { GoogleGenerativeAI } from "@google/generative-ai";
 
 // Получаем серверный API ключ только из переменной окружения
 const API_KEY = process.env.GEMINI_API_KEY;

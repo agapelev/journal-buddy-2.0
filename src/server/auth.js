@@ -9,9 +9,21 @@ const LOGIN_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const loginRateLimits = new Map();
 
 export function getGeminiApiKey() {
-  const raw = typeof process.env.GEMINI_API_KEY === 'string' ? process.env.GEMINI_API_KEY.trim() : '';
+  return normalizeApiKey(process.env.GEMINI_API_KEY);
+}
+
+export function normalizeApiKey(raw) {
+  if (typeof raw !== 'string') {
+    return '';
+  }
+  let value = raw.trim();
+  // Снимаем префикс вида GEMINI_API_KEY=, если пользователь вставил строку целиком
+  const separatorIndex = value.indexOf('=');
+  if (separatorIndex > 0 && /^[A-Za-z_][A-Za-z0-9_]*$/.test(value.slice(0, separatorIndex).trim())) {
+    value = value.slice(separatorIndex + 1).trim();
+  }
   // Снимаем возможные обрамляющие кавычки из .env или панели переменных окружения
-  return raw.replace(/^(['"])(.*)\1$/, '$2').trim();
+  return value.replace(/^(['"])(.*)\1$/, '$2').trim();
 }
 
 export function getClientIp(req) {
@@ -92,7 +104,7 @@ export async function verifyGeminiLoginKey(provided, expected, fetcher = fetch) 
 
   try {
     const response = await fetcher(GEMINI_MODELS_URL, {
-      headers: { 'x-goog-api-key': expected },
+      headers: { 'x-goog-api-key': provided },
       signal: AbortSignal.timeout(8_000)
     });
 

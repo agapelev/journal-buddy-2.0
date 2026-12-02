@@ -1,14 +1,16 @@
 {
   "name": "journal-web-arystan",
   "version": "1.1.0",
+  "type": "module",
   "description": "📔 Digital Sobriety Journal & AI Developer Chronicle. Powered by Angular + Gemini 3 Flash + Analog.js",
   "author": "Lev Nikolaevich",
   "license": "Apache-2.0",
   "scripts": {
     "ng": "ng",
-    "start": "ng serve",
-    "dev": "ng serve --open",
+    "start": "node scripts/local-dev.mjs",
+    "dev": "node scripts/local-dev.mjs --open",
     "dev:local": "node scripts/local-dev.mjs",
+    "dev:ng": "ng serve --open",
     "build": "ng build --configuration production",
     "watch": "ng build --watch --configuration development",
     "test": "vitest",

@@ -15,7 +15,7 @@ interface Entry {
     <div class="date_badge">{{ entry().date }}</div>
 
     <div class="content_text">
-    @for(line of processedLines(); track line) {
+    @for(line of processedLines(); track $index) {
         @if(line.isMetadata) {
             <div class="metadata_line">{{ line.text }}</div>
         } @else {
@@ -33,20 +33,29 @@ export class EntryComponent {
     entry = input.required<Entry>();
 
     /**
-     * Логика обработки текста: отделяем наши метаданные (между ---)
-     * от основного текста, чтобы разукрасить их по-разному.
+     * Логика обработки текста: отделяем только стартовый frontmatter-блок (между ---),
+     * чтобы разделители внутри обычного текста не ломали разметку.
      */
     processedLines = computed(() => {
-        const lines = this.entry().entry.split('\n');
-        let inMetadata = false;
+        const rawEntry = typeof this.entry()?.entry === 'string' ? this.entry().entry : '';
+        const lines = rawEntry.split('\n');
 
-        return lines.map(line => {
-            const trimmed = line.trim();
-            if (trimmed === '---') {
-                inMetadata = !inMetadata;
-                return { text: '⚙️ CONFIG', isMetadata: true };
+        if (lines[0]?.trim() === '---') {
+            const closingIndex = lines.findIndex((line, index) => index > 0 && line.trim() === '---');
+            if (closingIndex > 0) {
+                const parsed: { text: string; isMetadata: boolean }[] = [
+                    { text: '⚙️ CONFIG', isMetadata: true }
+                ];
+                for (let i = 1; i < closingIndex; i += 1) {
+                    parsed.push({ text: lines[i], isMetadata: true });
+                }
+                for (let i = closingIndex + 1; i < lines.length; i += 1) {
+                    parsed.push({ text: lines[i], isMetadata: false });
+                }
+                return parsed;
             }
-            return { text: line, isMetadata: inMetadata };
-        });
+        }
+
+        return lines.map(line => ({ text: line, isMetadata: false }));
     });
 }

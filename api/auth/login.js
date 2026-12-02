@@ -5,6 +5,7 @@ import {
   getGeminiApiKey,
   isSameOrigin,
   isSecureRequest,
+  normalizeApiKey,
   resetLoginRateLimit,
   sessionCookie,
   verifyGeminiLoginKey
@@ -33,7 +34,7 @@ export default async function handler(req, res) {
     return res.status(429).json({ error: 'Too many login attempts' });
   }
 
-  const providedKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey.trim() : '';
+  const providedKey = normalizeApiKey(req.body?.apiKey);
   if (!providedKey || providedKey.length > 512) {
     return res.status(401).json({ error: 'Key verification failed' });
   }

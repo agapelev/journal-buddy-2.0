@@ -23,6 +23,7 @@ function sanitizeJournalList(items) {
 export default async function handler(req, res) {
   // Только POST запросы
   if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
@@ -45,11 +46,19 @@ export default async function handler(req, res) {
     // Создаём необратимый SHA-256 ключ хранилища
     const storageKey = getJournalStorageKey(apiKey);
 
+    const sanitizedDevLog = sanitizeJournalList(dev_log);
+    const sanitizedShekinah = sanitizeJournalList(shekinah);
+    const sanitizedAiInsights = sanitizeJournalList(ai_insights);
+    const truncated =
+      (Array.isArray(dev_log) && dev_log.length > MAX_ENTRIES_PER_JOURNAL) ||
+      (Array.isArray(shekinah) && shekinah.length > MAX_ENTRIES_PER_JOURNAL) ||
+      (Array.isArray(ai_insights) && ai_insights.length > MAX_ENTRIES_PER_JOURNAL);
+
     // Сохраняем данные в Redis
     const data = {
-      dev_log: sanitizeJournalList(dev_log),
-      shekinah: sanitizeJournalList(shekinah),
-      ai_insights: sanitizeJournalList(ai_insights),
+      dev_log: sanitizedDevLog,
+      shekinah: sanitizedShekinah,
+      ai_insights: sanitizedAiInsights,
       lastUpdated: new Date().toISOString(),
     };
 
@@ -60,13 +69,13 @@ export default async function handler(req, res) {
     res.status(200).json({ 
       success: true, 
       message: 'Entries saved successfully',
-      savedAt: data.lastUpdated
+      savedAt: data.lastUpdated,
+      truncated
     });
   } catch (error) {
     console.error('Error saving entries:', error);
     res.status(500).json({ 
-      error: 'Failed to save entries',
-      details: error.message
+      error: 'Failed to save entries'
     });
   }
 }

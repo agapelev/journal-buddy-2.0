@@ -214,4 +214,37 @@ describe('Vercel authentication routes', () => {
       lastUpdated: null
     });
   });
+
+  it('sets Allow header on 405, reports truncation above 500 entries, and hides internal 500 details', async () => {
+    const wrongLoadMethod = makeResponse();
+    await loadEntriesHandler(makeRequest('POST'), wrongLoadMethod);
+    expect(wrongLoadMethod.statusCode).toBe(405);
+    expect(wrongLoadMethod.headers['Allow']).toBe('GET');
+
+    const wrongSaveMethod = makeResponse();
+    await saveEntriesHandler(makeRequest('GET'), wrongSaveMethod);
+    expect(wrongSaveMethod.statusCode).toBe(405);
+    expect(wrongSaveMethod.headers['Allow']).toBe('POST');
+
+    const token = createSessionToken('configured-test-key');
+    const validCookie = `journal_session=${token}`;
+    const oversizedList = Array.from({ length: 505 }, (_, i) => ({
+      date: '2026-12-01',
+      entry: `Entry ${i}`
+    }));
+
+    const truncatedSave = makeResponse();
+    await saveEntriesHandler(
+      makeRequest('POST', { dev_log: oversizedList }, { cookie: validCookie }),
+      truncatedSave
+    );
+    expect(truncatedSave.statusCode).toBe(200);
+    expect(truncatedSave.body.truncated).toBe(true);
+
+    kvMock.get.mockRejectedValueOnce(new Error('secret redis connection string'));
+    const failedLoad = makeResponse();
+    await loadEntriesHandler(makeRequest('GET', {}, { cookie: validCookie }), failedLoad);
+    expect(failedLoad.statusCode).toBe(500);
+    expect(failedLoad.body.details).toBeUndefined();
+  });
 });

@@ -34,7 +34,7 @@ export default async function handler(req, res) {
         'x-goog-api-key': apiKey
       },
       body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }] }),
-      signal: AbortSignal.timeout(9_000)
+      signal: AbortSignal.timeout(8_500)
     });
 
     if (!response.ok) {
