@@ -21,6 +21,7 @@ import logoutHandler from '../api/auth/logout.js';
 import askHandler from '../api/ai/ask.js';
 import loadEntriesHandler from '../api/entries/load.js';
 import saveEntriesHandler from '../api/entries/save.js';
+import pruneEntriesHandler from '../api/entries/prune.js';
 
 function makeResponse() {
   return {
@@ -178,9 +179,9 @@ describe('Vercel authentication routes', () => {
     const saveRes = makeResponse();
     await saveEntriesHandler(
       makeRequest('POST', {
-        dev_log: [{ date: '2026-12-01', entry: 'Dev entry' }, { bad: true }],
-        shekinah: [{ date: '2026-12-01', entry: 'Shekinah entry' }],
-        ai_insights: [{ date: '2026-12-01', entry: 'AI entry' }]
+        dev_log: [{ id: 'question-1', date: '2026-12-01', entry: 'Dev entry', kind: 'question', pinned: true }, { bad: true }],
+        shekinah: [{ id: 'answer-1', date: '2026-12-01', entry: 'Shekinah entry', kind: 'answer' }],
+        ai_insights: [{ date: '2026-12-01', entry: 'AI entry', kind: 'invalid' }]
       }, { cookie: validCookie }),
       saveRes
     );
@@ -190,14 +191,26 @@ describe('Vercel authentication routes', () => {
     const [savedKey, savedJson] = kvMock.set.mock.calls[0];
     expect(savedKey).toBe(getJournalStorageKey('configured-test-key'));
     const parsedSaved = JSON.parse(savedJson);
-    expect(parsedSaved.dev_log).toEqual([{ date: '2026-12-01', entry: 'Dev entry' }]);
-    expect(parsedSaved.shekinah).toEqual([{ date: '2026-12-01', entry: 'Shekinah entry' }]);
-    expect(parsedSaved.ai_insights).toEqual([{ date: '2026-12-01', entry: 'AI entry' }]);
+    expect(parsedSaved.dev_log).toEqual([{
+      id: 'question-1',
+      date: '2026-12-01',
+      entry: 'Dev entry',
+      kind: 'question',
+      pinned: true
+    }]);
+    expect(parsedSaved.shekinah).toEqual([{
+      id: 'answer-1',
+      date: '2026-12-01',
+      entry: 'Shekinah entry',
+      kind: 'answer',
+      pinned: false
+    }]);
+    expect(parsedSaved.ai_insights).toEqual([{ date: '2026-12-01', entry: 'AI entry', pinned: false }]);
 
     kvMock.get
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({
-        dev_log: [{ date: '2026-02-08', entry: 'Legacy' }],
+        dev_log: [{ id: 'legacy-question', date: '2026-02-08', entry: 'Legacy', kind: 'question', pinned: true }],
         ai_insights: []
       });
 
@@ -208,7 +221,7 @@ describe('Vercel authentication routes', () => {
     expect(kvMock.get).toHaveBeenNthCalledWith(1, getJournalStorageKey('configured-test-key'));
     expect(kvMock.get).toHaveBeenNthCalledWith(2, getLegacyJournalStorageKey('configured-test-key'));
     expect(loadRes.body).toEqual({
-      dev_log: [{ date: '2026-02-08', entry: 'Legacy' }],
+      dev_log: [{ id: 'legacy-question', date: '2026-02-08', entry: 'Legacy', kind: 'question', pinned: true }],
       shekinah: [],
       ai_insights: [],
       lastUpdated: null
@@ -246,5 +259,53 @@ describe('Vercel authentication routes', () => {
     await loadEntriesHandler(makeRequest('GET', {}, { cookie: validCookie }), failedLoad);
     expect(failedLoad.statusCode).toBe(500);
     expect(failedLoad.body.details).toBeUndefined();
+  });
+
+  it('protects the prune endpoint: Bearer secret for cron GET, session for manual POST', async () => {
+    vi.stubEnv('CRON_SECRET', 'cron-test-secret');
+
+    const noAuth = makeResponse();
+    await pruneEntriesHandler(makeRequest('GET'), noAuth);
+    expect(noAuth.statusCode).toBe(403);
+
+    const badAuth = makeResponse();
+    await pruneEntriesHandler(makeRequest('GET', {}, { authorization: 'Bearer wrong-secret' }), badAuth);
+    expect(badAuth.statusCode).toBe(403);
+
+    const oldDate = new Date(Date.now() - 100 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    kvMock.get.mockResolvedValue({
+      dev_log: [
+        { date: oldDate, entry: 'old entry', pinned: false },
+        { date: oldDate, entry: 'old pinned', pinned: true }
+      ],
+      shekinah: [],
+      ai_insights: []
+    });
+
+    const cronRes = makeResponse();
+    await pruneEntriesHandler(
+      makeRequest('GET', {}, { authorization: 'Bearer cron-test-secret' }),
+      cronRes
+    );
+    expect(cronRes.statusCode).toBe(200);
+    expect(cronRes.body.totalPruned).toBe(1);
+    const savedJson = kvMock.set.mock.calls.at(-1)[1];
+    expect(JSON.parse(savedJson).dev_log).toEqual([
+      { date: oldDate, entry: 'old pinned', pinned: true }
+    ]);
+
+    const postNoSession = makeResponse();
+    await pruneEntriesHandler(makeRequest('POST', {}), postNoSession);
+    expect(postNoSession.statusCode).toBe(401);
+
+    kvMock.get.mockResolvedValue(null);
+    const token = createSessionToken('configured-test-key');
+    const postRes = makeResponse();
+    await pruneEntriesHandler(
+      makeRequest('POST', {}, { cookie: `journal_session=${token}` }),
+      postRes
+    );
+    expect(postRes.statusCode).toBe(200);
+    expect(postRes.body.message).toBe('No data to prune');
   });
 });

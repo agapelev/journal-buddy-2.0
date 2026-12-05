@@ -7,6 +7,7 @@ import logoutHandler from '../api/auth/logout.js';
 import sessionHandler from '../api/auth/session.js';
 import loadEntriesHandler from '../api/entries/load.js';
 import saveEntriesHandler from '../api/entries/save.js';
+import pruneEntriesHandler from '../api/entries/prune.js';
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -99,10 +100,12 @@ const ROUTES = {
   '/api/auth/session': sessionHandler,
   '/api/ai/ask': askHandler,
   '/api/entries/load': loadEntriesHandler,
-  '/api/entries/save': saveEntriesHandler
+  '/api/entries/save': saveEntriesHandler,
+  '/api/entries/prune': pruneEntriesHandler
 };
 
 loadEnvFiles();
+process.env.LOCAL_API = '1';
 
 const port = Number(process.env.LOCAL_API_PORT || 3001);
 const server = createServer(async (req, res) => {

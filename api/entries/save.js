@@ -8,16 +8,49 @@ import {
 
 const MAX_ENTRIES_PER_JOURNAL = 500;
 const MAX_ENTRY_LENGTH = 50_000;
+const RETENTION_DAYS = 90;
+
+function isOlderThan90Days(dateString) {
+  if (!dateString || typeof dateString !== 'string') return false;
+  const entryDate = new Date(dateString);
+  if (isNaN(entryDate.getTime())) return false;
+  const cutoffDate = new Date();
+  cutoffDate.setDate(cutoffDate.getDate() - RETENTION_DAYS);
+  return entryDate < cutoffDate;
+}
+
+function pruneJournalList(items) {
+  if (!Array.isArray(items)) return [];
+  return items.filter(item => {
+    // Pinned entries never get pruned
+    if (item && item.pinned === true) return true;
+    // Non-pinned entries older than 90 days are removed
+    return !isOlderThan90Days(item?.date);
+  });
+}
 
 function sanitizeJournalList(items) {
-  if (!Array.isArray(items)) return [];
-  return items
+  if (!Array.isArray(items)) return { list: [], truncated: false };
+  const valid = pruneJournalList(items)
+    .filter(item => item && typeof item.date === 'string' && typeof item.entry === 'string');
+  const truncated = valid.length > MAX_ENTRIES_PER_JOURNAL;
+  const list = valid
     .slice(0, MAX_ENTRIES_PER_JOURNAL)
-    .filter(item => item && typeof item.date === 'string' && typeof item.entry === 'string')
-    .map(item => ({
-      date: item.date.slice(0, 32),
-      entry: item.entry.slice(0, MAX_ENTRY_LENGTH)
-    }));
+    .map(item => {
+      const entry = {
+        date: item.date.slice(0, 32),
+        entry: item.entry.slice(0, MAX_ENTRY_LENGTH),
+        pinned: typeof item.pinned === 'boolean' ? item.pinned : false
+      };
+      if (typeof item.id === 'string' && item.id.length > 0) {
+        entry.id = item.id.slice(0, 128);
+      }
+      if (item.kind === 'entry' || item.kind === 'question' || item.kind === 'answer') {
+        entry.kind = item.kind;
+      }
+      return entry;
+    });
+  return { list, truncated };
 }
 
 export default async function handler(req, res) {
@@ -46,19 +79,16 @@ export default async function handler(req, res) {
     // Создаём необратимый SHA-256 ключ хранилища
     const storageKey = getJournalStorageKey(apiKey);
 
-    const sanitizedDevLog = sanitizeJournalList(dev_log);
-    const sanitizedShekinah = sanitizeJournalList(shekinah);
-    const sanitizedAiInsights = sanitizeJournalList(ai_insights);
-    const truncated =
-      (Array.isArray(dev_log) && dev_log.length > MAX_ENTRIES_PER_JOURNAL) ||
-      (Array.isArray(shekinah) && shekinah.length > MAX_ENTRIES_PER_JOURNAL) ||
-      (Array.isArray(ai_insights) && ai_insights.length > MAX_ENTRIES_PER_JOURNAL);
+    const devLog = sanitizeJournalList(dev_log);
+    const shekinahLog = sanitizeJournalList(shekinah);
+    const aiInsights = sanitizeJournalList(ai_insights);
+    const truncated = devLog.truncated || shekinahLog.truncated || aiInsights.truncated;
 
     // Сохраняем данные в Redis
     const data = {
-      dev_log: sanitizedDevLog,
-      shekinah: sanitizedShekinah,
-      ai_insights: sanitizedAiInsights,
+      dev_log: devLog.list,
+      shekinah: shekinahLog.list,
+      ai_insights: aiInsights.list,
       lastUpdated: new Date().toISOString(),
     };
 

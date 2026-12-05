@@ -7,6 +7,9 @@ import { NotificationService } from './notification.service';
 export interface JournalEntry {
     date: string;
     entry: string;
+    pinned?: boolean;
+    id?: string;
+    kind?: 'entry' | 'question' | 'answer';
 }
 
 export type JournalKey = 'dev_log' | 'shekinah' | 'ai_insights';
@@ -31,6 +34,8 @@ export class JournalEntries {
     private readonly STORAGE_KEY_AI = 'journal_ai_insights';
     private readonly STORAGE_PENDING_SYNC = 'journal_pending_sync';
     private isSessionActive = false;
+    private localRevision = 0;
+    private saveQueue: Promise<void> = Promise.resolve();
     private http = inject(HttpClient);
     private notifications = inject(NotificationService);
 
@@ -107,7 +112,7 @@ export class JournalEntries {
         if (!raw || typeof raw !== 'object') {
             return null;
         }
-        const candidate = raw as { date?: unknown; entry?: unknown };
+        const candidate = raw as { date?: unknown; entry?: unknown; pinned?: unknown; id?: unknown; kind?: unknown };
         if (typeof candidate.date !== 'string' || typeof candidate.entry !== 'string') {
             return null;
         }
@@ -116,7 +121,18 @@ export class JournalEntries {
         if (!date || !entry.trim()) {
             return null;
         }
-        return { date, entry };
+        // Generate ID if not present
+        const id = typeof candidate.id === 'string' ? candidate.id : `${date}-${Math.random().toString(36).substr(2, 9)}`;
+        const sanitized: JournalEntry = {
+            date,
+            entry,
+            pinned: typeof candidate.pinned === 'boolean' ? candidate.pinned : false,
+            id
+        };
+        if (candidate.kind === 'entry' || candidate.kind === 'question' || candidate.kind === 'answer') {
+            sanitized.kind = candidate.kind;
+        }
+        return sanitized;
     }
 
     private sanitizeList(raw: unknown): JournalEntry[] {
@@ -129,14 +145,18 @@ export class JournalEntries {
     }
 
     private mergeEntries(localEntries: JournalEntry[], serverEntries: JournalEntry[]): JournalEntry[] {
-        const seen = new Set<string>();
+        const indexByKey = new Map<string, number>();
         const merged: JournalEntry[] = [];
 
         for (const item of [...localEntries, ...serverEntries]) {
-            const key = `${item.date}\n${item.entry}`;
-            if (!seen.has(key)) {
-                seen.add(key);
+            const key = `${item.date}\n${item.kind || 'entry'}\n${item.entry}`;
+            const existingIndex = indexByKey.get(key);
+            if (existingIndex === undefined) {
+                indexByKey.set(key, merged.length);
                 merged.push(item);
+            } else if (item.pinned && !merged[existingIndex].pinned) {
+                // Закрепление с сервера не должно теряться при совпадении содержимого
+                merged[existingIndex] = { ...merged[existingIndex], pinned: true };
             }
         }
         return merged;
@@ -170,7 +190,9 @@ export class JournalEntries {
                         const merged = this.mergeEntries(localList, serverList);
                         config.signal.set(merged.length ? merged : config.defaults);
                     } else {
-                        config.signal.set(serverList.length ? serverList : config.defaults);
+                        // Пустой список при наличии lastUpdated — осознанно очищенный журнал, а не отсутствие данных
+                        const isEmptyJournal = !serverList.length && !response.lastUpdated;
+                        config.signal.set(serverList.length ? serverList : (isEmptyJournal ? config.defaults : []));
                     }
                 }
 
@@ -203,7 +225,8 @@ export class JournalEntries {
                     continue;
                 }
                 const parsed = this.sanitizeList(JSON.parse(stored));
-                config.signal.set(parsed.length ? parsed : config.defaults);
+                // Сохранённый пустой массив — это очищенный журнал, а не отсутствие данных
+                config.signal.set(parsed);
             }
         } catch {
             for (const config of Object.values(this.journalMap)) {
@@ -215,6 +238,7 @@ export class JournalEntries {
     private async saveToServer() {
         if (!this.isSessionActive) return;
 
+        const revision = this.localRevision;
         try {
             this.isSaving.set(true);
             const result = await firstValueFrom(this.http.post<SaveEntriesResponse>('/api/entries/save', {
@@ -222,7 +246,9 @@ export class JournalEntries {
                 shekinah: this.shekinah_signal(),
                 ai_insights: this.ai_insights_signal()
             }));
-            this.setPendingSync(false);
+            if (revision === this.localRevision) {
+                this.setPendingSync(false);
+            }
             if (result?.truncated) {
                 this.notifications.show('Достигнут лимит 500 записей на журнал: старые записи сверх лимита не сохранены на сервере.', 'warning', 6000);
             }
@@ -247,6 +273,25 @@ export class JournalEntries {
         }
     }
 
+    private markLocalChanges() {
+        this.localRevision += 1;
+        this.setPendingSync(true);
+        this.fallbackToLocalStorage();
+    }
+
+    private queueServerSave(): Promise<void> {
+        this.saveQueue = (this.saveQueue ?? Promise.resolve())
+            .then(() => this.saveToServer())
+            .catch(() => undefined);
+        return this.saveQueue;
+    }
+
+    private async persistJournalEntries(journal: JournalKey, entries: JournalEntry[]) {
+        this.journalMap[journal].signal.set(entries);
+        this.markLocalChanges();
+        await this.queueServerSave();
+    }
+
     getEntries(selected_journal: string) {
         if (this.isJournalKey(selected_journal)) {
             return this.journalMap[selected_journal].signal();
@@ -259,10 +304,13 @@ export class JournalEntries {
         if (!sanitized || !this.isJournalKey(journal)) {
             return;
         }
+        // Ensure ID exists
+        if (!sanitized.id) {
+            sanitized.id = `${sanitized.date}-${Math.random().toString(36).substr(2, 9)}`;
+        }
         this.journalMap[journal].signal.update(existing => [sanitized, ...existing]);
-        this.setPendingSync(true);
-        this.fallbackToLocalStorage();
-        void this.saveToServer();
+        this.markLocalChanges();
+        void this.queueServerSave();
     }
 
     importEntriesToJournal(journal: string, rawEntries: unknown[]): { imported: number; skipped: number } {
@@ -284,13 +332,63 @@ export class JournalEntries {
 
         if (validEntries.length > 0) {
             this.journalMap[journal].signal.update(existing => [...validEntries, ...existing]);
-            this.setPendingSync(true);
-            this.fallbackToLocalStorage();
-            void this.saveToServer();
+            this.markLocalChanges();
+            void this.queueServerSave();
         }
 
         return { imported: validEntries.length, skipped };
     }
 
-    private blank_entries = [{ "date": "2026-02-08", "entry": "Здесь пока пусто." }];
+    async togglePin(journal: string, index: number, pinned: boolean) {
+        if (!this.isJournalKey(journal) || typeof pinned !== 'boolean') {
+            return false;
+        }
+        const entries = this.journalMap[journal].signal();
+        if (!Number.isInteger(index) || index < 0 || index >= entries.length) {
+            return false;
+        }
+
+        const updated = [...entries];
+        updated[index] = { ...updated[index], pinned };
+        await this.persistJournalEntries(journal, updated);
+        return true;
+    }
+
+    async deleteEntry(journal: string, index: number) {
+        if (!this.isJournalKey(journal)) {
+            return false;
+        }
+        const entries = this.journalMap[journal].signal();
+        if (!Number.isInteger(index) || index < 0 || index >= entries.length) {
+            return false;
+        }
+
+        await this.persistJournalEntries(journal, entries.filter((_, entryIndex) => entryIndex !== index));
+        return true;
+    }
+
+    async clearJournal(journal: string) {
+        if (!this.isJournalKey(journal)) {
+            return false;
+        }
+        await this.persistJournalEntries(journal, []);
+        return true;
+    }
+
+    async updateEntry(journal: string, index: number, entry: string) {
+        if (!this.isJournalKey(journal) || typeof entry !== 'string' || !entry.trim() || entry.length > 50_000) {
+            return false;
+        }
+        const entries = this.journalMap[journal].signal();
+        if (!Number.isInteger(index) || index < 0 || index >= entries.length) {
+            return false;
+        }
+
+        const updated = [...entries];
+        updated[index] = { ...updated[index], entry: entry.trim() };
+        await this.persistJournalEntries(journal, updated);
+        return true;
+    }
+
+    private blank_entries: JournalEntry[] = [{ "date": "2026-02-08", "entry": "Здесь пока пусто." }];
 }

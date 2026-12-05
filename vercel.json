@@ -5,8 +5,18 @@
     "api/**/*.js": {
       "memory": 128,
       "maxDuration": 10
+    },
+    "api/ai/ask.js": {
+      "memory": 128,
+      "maxDuration": 30
     }
     },
+  "crons": [
+    {
+      "path": "/api/entries/prune",
+      "schedule": "0 22 * * *"
+    }
+  ],
   "rewrites": [
     {
       "source": "/((?!api/).*)",

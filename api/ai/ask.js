@@ -1,6 +1,12 @@
 import { getGeminiApiKey, hasValidSession, isSameOrigin } from '../../src/server/auth.js';
 
-const GEMINI_MODEL = 'gemini-3-flash-preview';
+const GEMINI_MODEL = 'gemini-2.5-flash';
+const LOCAL_GEMINI_TIMEOUT_MS = 60_000;
+const DEPLOYED_GEMINI_TIMEOUT_MS = 25_000;
+const GEMINI_GENERATION_CONFIG = {
+  temperature: 0.7,
+  maxOutputTokens: 8192
+};
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -33,12 +39,19 @@ export default async function handler(req, res) {
         'Content-Type': 'application/json',
         'x-goog-api-key': apiKey
       },
-      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }] }),
-      signal: AbortSignal.timeout(8_500)
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: GEMINI_GENERATION_CONFIG
+      }),
+      signal: AbortSignal.timeout(
+        process.env.LOCAL_API === '1' ? LOCAL_GEMINI_TIMEOUT_MS : DEPLOYED_GEMINI_TIMEOUT_MS
+      )
     });
 
     if (!response.ok) {
-      return res.status(502).json({ error: 'Gemini request failed' });
+      const errorText = await response.text();
+      console.error('Gemini API error:', response.status, errorText);
+      return res.status(502).json({ error: `Gemini request failed: ${response.status}` });
     }
 
     const body = await response.json();
@@ -48,11 +61,13 @@ export default async function handler(req, res) {
       .join('');
 
     if (!text) {
+      console.error('Gemini returned empty response:', body);
       return res.status(502).json({ error: 'Gemini returned an empty response' });
     }
 
     return res.status(200).json({ text });
-  } catch {
+  } catch (error) {
+    console.error('Gemini request error:', error);
     return res.status(503).json({ error: 'Gemini is temporarily unavailable' });
   }
 }

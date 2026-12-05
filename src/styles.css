@@ -880,3 +880,201 @@ body.dark .theme-toggle-button {
     padding-bottom: 120px;
   }
 }
+
+/* ===== JOURNAL MODAL & MARKDOWN PREVIEW STYLES ===== */
+.modal_overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 1rem;
+}
+.modal_content {
+  background: white;
+  border-radius: 0.5rem;
+  max-width: 800px;
+  width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+}
+@media (prefers-color-scheme: dark) {
+  .modal_content {
+    background: #1f2937;
+  }
+}
+.modal_header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem;
+  border-bottom: 1px solid #e5e7eb;
+}
+@media (prefers-color-scheme: dark) {
+  .modal_header {
+    border-bottom-color: #374151;
+  }
+}
+.modal_header h3 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.close_button {
+  background: none;
+  border: none;
+  font-size: 1.5rem;
+  cursor: pointer;
+  padding: 0.25rem 0.5rem;
+}
+.modal_body {
+  padding: 1rem;
+}
+.modal_body label {
+  display: block;
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+.modal_body textarea {
+  width: 100%;
+  padding: 0.5rem;
+  border: 1px solid #d1d5db;
+  border-radius: 0.375rem;
+  font-family: monospace;
+  resize: vertical;
+}
+@media (prefers-color-scheme: dark) {
+  .modal_body textarea {
+    background: #374151;
+    border-color: #4b5563;
+    color: #f3f4f6;
+  }
+}
+.preview_section {
+  margin-top: 1rem;
+}
+.preview_section h4 {
+  margin: 0 0 0.5rem 0;
+  font-size: 1rem;
+}
+.markdown_preview {
+  padding: 1rem;
+  border: 1px solid #d1d5db;
+  border-radius: 0.375rem;
+  background: #f9fafb;
+  min-height: 100px;
+}
+@media (prefers-color-scheme: dark) {
+  .markdown_preview {
+    background: #111827;
+    border-color: #374151;
+  }
+}
+.markdown_preview h1 {
+  font-size: 1.5rem;
+  font-weight: bold;
+  margin: 0.5rem 0;
+}
+.markdown_preview h2 {
+  font-size: 1.25rem;
+  font-weight: bold;
+  margin: 0.5rem 0;
+}
+.markdown_preview h3 {
+  font-size: 1.125rem;
+  font-weight: bold;
+  margin: 0.5rem 0;
+}
+.markdown_preview ul {
+  margin: 0.5rem 0;
+  padding-left: 1.5rem;
+}
+.markdown_preview code {
+  background: #f3f4f6;
+  padding: 0.125rem 0.25rem;
+  border-radius: 0.25rem;
+  font-family: monospace;
+}
+@media (prefers-color-scheme: dark) {
+  .markdown_preview code {
+    background: #374151;
+  }
+}
+.markdown_preview pre {
+  background: #f3f4f6;
+  padding: 0.5rem;
+  border-radius: 0.375rem;
+  overflow-x: auto;
+}
+@media (prefers-color-scheme: dark) {
+  .markdown_preview pre {
+    background: #1f2937;
+  }
+}
+.modal_footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 1rem;
+  border-top: 1px solid #e5e7eb;
+}
+@media (prefers-color-scheme: dark) {
+  .modal_footer {
+    border-top-color: #374151;
+  }
+}
+.cancel_button {
+  padding: 0.5rem 1rem;
+  background: #f3f4f6;
+  color: #374151;
+  border: 1px solid #d1d5db;
+  border-radius: 0.375rem;
+  cursor: pointer;
+}
+@media (prefers-color-scheme: dark) {
+  .cancel_button {
+    background: #374151;
+    color: #f3f4f6;
+    border-color: #4b5563;
+  }
+}
+.save_button {
+  padding: 0.5rem 1rem;
+  background: #3b82f6;
+  color: white;
+  border: none;
+  border-radius: 0.375rem;
+  cursor: pointer;
+}
+.save_button:hover {
+  background: #2563eb;
+}
+
+/* Кнопка полного удаления журнала */
+.delete_all_btn {
+  margin-left: 10px;
+  padding: 8px 16px;
+  border: 1px solid #ef4444;
+  background: #ffffff;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: bold;
+  color: #dc2626;
+  transition: all 0.2s;
+}
+.delete_all_btn:hover {
+  background: #fef2f2;
+}
+body.dark .delete_all_btn {
+  background: #1f1813;
+  border-color: #ef4444;
+  color: #f87171;
+}
+body.dark .delete_all_btn:hover {
+  background: #2a2218;
+}

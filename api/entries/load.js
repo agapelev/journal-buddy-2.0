@@ -39,13 +39,33 @@ export default async function handler(req, res) {
     }
 
     // Парсим JSON данные
-    const parsed = typeof storedData === 'string' 
-      ? JSON.parse(storedData) 
+    const parsed = typeof storedData === 'string'
+      ? JSON.parse(storedData)
       : storedData;
+
+    // Ensure pinned field exists (migration from old data)
+    const ensurePinned = (list) => {
+      if (!Array.isArray(list)) return [];
+      return list.map(item => {
+        const entry = {
+          date: item?.date || '',
+          entry: item?.entry || '',
+          pinned: typeof item?.pinned === 'boolean' ? item.pinned : false
+        };
+        if (typeof item?.id === 'string' && item.id.length > 0) {
+          entry.id = item.id.slice(0, 128);
+        }
+        if (item?.kind === 'entry' || item?.kind === 'question' || item?.kind === 'answer') {
+          entry.kind = item.kind;
+        }
+        return entry;
+      });
+    };
+
     const entries = {
-      dev_log: Array.isArray(parsed?.dev_log) ? parsed.dev_log : [],
-      shekinah: Array.isArray(parsed?.shekinah) ? parsed.shekinah : [],
-      ai_insights: Array.isArray(parsed?.ai_insights) ? parsed.ai_insights : [],
+      dev_log: ensurePinned(parsed?.dev_log),
+      shekinah: ensurePinned(parsed?.shekinah),
+      ai_insights: ensurePinned(parsed?.ai_insights),
       lastUpdated: parsed?.lastUpdated ?? null,
     };
 

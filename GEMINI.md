@@ -26,8 +26,8 @@
 | :--- | :--- | :--- |
 | **Ядро защиты** | `src/server/auth.js` | Чтение `GEMINI_API_KEY`, сверка ключей, запрос проверки к Google, подпись/проверка HMAC-cookie `journal_session` (8 часов), `SameOrigin`, rate limit (5 попыток за 15 мин) |
 | **API авторизации** | `api/auth/login.js`, `api/auth/session.js`, `api/auth/logout.js` | Вход (`POST`), проверка активной сессии (`GET`), выход (`POST`) |
-| **API данных и ИИ** | `api/entries/load.js`, `api/entries/save.js`, `api/ai/ask.js` | Чтение/сохранение 3 журналов (`dev_log`, `shekinah`, `ai_insights`) и серверные запросы к Gemini, защищённые cookie-сессией |
-| **UI «Врата доступа»** | `src/app/auth-gate.component.ts`, `src/app/app.component.ts` | Нейтральный экран входа, очистка ключа в UI до запроса, автоматическое восстановление сессии и открытие журналов |
+| **API данных и ИИ** | `api/entries/load.js`, `api/entries/save.js`, `api/entries/prune.js`, `api/ai/ask.js` | Чтение/сохранение 3 журналов (`dev_log`, `shekinah`, `ai_insights`), ретенция 90 дней и серверные запросы к Gemini (`gemini-2.5-flash`), защищённые cookie-сессией |
+| **UI «Врата доступа»** | `src/app/auth-gate.component.ts`, `src/app/app.component.ts` | Нейтральный экран входа, очистка ключа в UI до запроса, завершение предыдущей сессии при запуске и повторная проверка ключа |
 | **Синхронизация записей** | `src/app/journal-entries.ts` | Работает с `/api/entries/*` и автоматически страхует данные в `localStorage` |
 
 ### Как проходит вход (2 ступени)
@@ -54,6 +54,7 @@ npm run dev
 ### Важное замечание по окружению
 - В `.env` / `.env.local` обязателен `GEMINI_API_KEY`.
 - Для облачной БД в `api/entries/load.js` и `api/entries/save.js` пакет `@vercel/kv` ожидает `KV_REST_API_URL` и `KV_REST_API_TOKEN`. Если в `.env.local` задан только `REDIS_URL` без REST KV-переменных, вход и Gemini работают полностью, а записи локально сохраняются в `localStorage`.
+- Ретенция 90 дней: Vercel Cron вызывает `GET /api/entries/prune` ежедневно в 03:00 по Алматы, UTC+5 (22:00 UTC, `vercel.json → crons`); эндпоинт принимает только `Authorization: Bearer $CRON_SECRET` (env-переменная Vercel = любая длинная случайная строка; без неё cron получит 403). Закреплённые (`pinned`) записи не удаляются. Ручной запуск — `POST` с активной сессией.
 
 ### Команды контроля качества
 ```bash

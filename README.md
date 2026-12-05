@@ -25,12 +25,18 @@
 2. **Конфиденциальный экран входа «Врата доступа»** ([src/app/auth-gate.component.ts](src/app/auth-gate.component.ts)):
    - На странице авторизации не раскрываются ни провайдер ключа, ни имена серверных переменных — интерфейс нейтрален для посторонних посетителей.
    - Поддерживаются переключатель видимости ключа (`👁️`/`🔒`), очистка значения из памяти UI перед отправкой и обработка ошибок `401` / `429` / `503`.
-3. **Три журнала и защищённая синхронизация** ([api/entries/load.js](api/entries/load.js), [api/entries/save.js](api/entries/save.js), [api/ai/ask.js](api/ai/ask.js)):
+3. **Три журнала и защищённая синхронизация** ([api/entries/load.js](api/entries/load.js), [api/entries/save.js](api/entries/save.js), [api/entries/prune.js](api/entries/prune.js), [api/ai/ask.js](api/ai/ask.js)):
    - 🛠 **Dev Log: Web & AI** (`dev_log`)
    - ⛪ **Mission Shekinah** (`shekinah`)
    - 🧠 **AI & Philosophy** (`ai_insights`)
    - Записи синхронизируются с **Vercel KV (Redis)** под необратимым SHA-256 ключом (`journal_v2_<hash>`, с автоматическим чтением старого формата при миграции) и кэшируются локально в `LocalStorage`.
-   - Запросы к Gemini выполняются исключительно на сервере через `/api/ai/ask` при активной сессии.
+   - Запросы к Gemini выполняются исключительно на сервере через `/api/ai/ask` при активной сессии (модель `gemini-2.5-flash`, `temperature: 0.7`, `maxOutputTokens: 8192`).
+4. **Полный жизненный цикл записей** ([src/app/journal-entries.ts](src/app/journal-entries.ts), [src/app/entry.component.ts](src/app/entry.component.ts)):
+   - Каждая запись (дневниковая, вопрос к модели, ответ модели) поддерживает **Markdown** с живым предпросмотром, **редактирование**, **закрепление (pin)** и **удаление** — по одной записи или всех записей журнала сразу.
+   - Закреплённые записи выделяются визуально и **никогда не удаляются** ретенцией.
+5. **Ретенция 90 дней по cron** ([api/entries/prune.js](api/entries/prune.js), [vercel.json](vercel.json)):
+   - Vercel Cron ежедневно в **03:00 по Алматы (UTC+5)** вызывает `GET /api/entries/prune`, который удаляет все незакреплённые записи старше 90 дней.
+   - Эндпоинт защищён: cron принимает только `Authorization: Bearer $CRON_SECRET`; ручной запуск — `POST` с активной сессией.
 
 ---
 
@@ -42,6 +48,7 @@
 | `KV_REST_API_URL` | Для облачной синхронизации | `.env.local` (опционально) | Автоматически при подключении **Vercel KV / Upstash Redis** | URL REST-доступа к Redis для `/api/entries/*` |
 | `KV_REST_API_TOKEN` | Для облачной синхронизации | `.env.local` (опционально) | Автоматически при подключении **Vercel KV / Upstash Redis** | Токен доступа к Redis для `/api/entries/*` |
 | `LOCAL_API_PORT` | Опциональная | Окружение / `.env.local` | Не используется | Порт локального Node API-сервера (по умолчанию `3001`) |
+| `CRON_SECRET` | **Обязательная для cron** | `.env.local` (опционально, для ручного теста prune) | **Project Settings → Environment Variables** | Секрет для Vercel Cron: любая длинная случайная строка (например, `openssl rand -hex 32`). Без неё cron-вызовы `GET /api/entries/prune` получают 403. Vercel автоматически передаёт его как `Authorization: Bearer` |
 
 > ⚠️ **Важно:** Файлы `.env` и `.env.local` исключены из Git в `.gitignore`. Если переменные Vercel KV локально не заданы, вход и Gemini работают полностью, а записи надёжно сохраняются в `LocalStorage` браузера.
 
@@ -114,7 +121,8 @@ GEMINI_API_KEY="ваш_ключ" node scripts/explain-ai.js
 2. Vercel автоматически считает настройки из [vercel.json](vercel.json):
    - **Build Command:** `npm run build`
    - **Output Directory:** `./dist/journal-with-gemini/browser`
-   - **Serverless Functions:** `api/**/*.js` (`memory: 128`, `maxDuration: 10`)
+   - **Serverless Functions:** `api/**/*.js` (`memory: 128`, `maxDuration: 10`; для `api/ai/ask.js` — `maxDuration: 30`)
+   - **Cron Jobs:** `GET /api/entries/prune` по расписанию `0 22 * * *` (03:00 по Алматы, UTC+5)
    - **SPA Rewrite:** `"/((?!api/).*)" → "/index.html"` (маршруты `/api/*` не перехватываются фронтендом).
 
 ### Шаг 2. Настройка переменных окружения (Vercel Secrets)
@@ -130,6 +138,12 @@ GEMINI_API_KEY="ваш_ключ" node scripts/explain-ai.js
 2. Подключите базу к проекту — Vercel автоматически пропишет `KV_REST_API_URL` и `KV_REST_API_TOKEN` в Environment Variables.
 3. После подключения выполните **Redeploy**.
 
+### Шаг 4. Секрет для cron-очистки (`CRON_SECRET`)
+1. Сгенерируйте любую длинную случайную строку: `openssl rand -hex 32`.
+2. В **Project Settings → Environment Variables** добавьте `CRON_SECRET` со сгенерированным значением (окружение `Production`).
+3. После добавления выполните **Redeploy**.
+4. Проверка: **Project → Cron Jobs** — задача `GET /api/entries/prune` по расписанию `0 22 * * *` (03:00 по Алматы, UTC+5). Cron работает только на production-деплое.
+
 ---
 
 ## 📦 Структура проекта
@@ -144,7 +158,8 @@ journal-buddy-2.0/
 │   │   └── session.js               # Проверка текущей сессии
 │   └── entries/
 │       ├── load.js                  # Загрузка записей из Vercel KV (SHA-256 + legacy)
-│       └── save.js                  # Сохранение 3 журналов в Vercel KV
+│       ├── save.js                  # Сохранение 3 журналов в Vercel KV (+ отсев >90 дней)
+│       └── prune.js                 # Cron-очистка записей старше 90 дней (кроме pinned)
 ├── scripts/
 │   ├── local-api-server.mjs         # Локальный Node HTTP-раннер для api/*.js
 │   ├── local-dev.mjs                # Совместный запуск API-сервера и ng serve
@@ -163,7 +178,11 @@ journal-buddy-2.0/
 │   └── server/auth.js               # Криптография, 2-этапная верификация, rate limit
 ├── tests/
 │   ├── auth.test.js                 # Unit-тесты auth.js
-│   └── auth-routes.test.js          # Тесты API-маршрутов авторизации и журналов
+│   ├── auth-routes.test.js          # Тесты API-маршрутов авторизации и журналов (включая prune)
+│   ├── ai-routes.test.js            # Тесты прокси к Gemini
+│   ├── journal-features.test.js     # Тесты pin/edit/delete/clear записей
+│   ├── app-auth-startup.test.js     # Тесты запуска сессии
+│   └── markdown.test.js             # Тесты Markdown-рендера
 ├── proxy.conf.json                  # Прокси /api -> 127.0.0.1:3001 для dev:local
 ├── vercel.json                      # Конфигурация сборки, функций и маршрутов Vercel
 └── package.json                     # Скрипты и зависимости проекта

@@ -2,7 +2,7 @@
 // Адаптировано из оригинального Google LLC образца
 
 import { Component, effect, signal, OnInit, inject, ViewEncapsulation } from '@angular/core';
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { AuthGateComponent } from './auth-gate.component';
 import { JournalComponent } from './journal.component'
@@ -22,8 +22,8 @@ import { FooterComponent } from './footer/footer.component';
   <app-header></app-header>
 
   <main class="main-content">
-  @if(isCheckingSession()) {
-    <p class="text-center text-cyan-400" role="status">Проверяем сессию…</p>
+  @if(isPreparingLogin()) {
+    <p class="text-center text-cyan-400" role="status">Завершаем предыдущую сессию…</p>
   } @else if(isAuthenticated() && selected_journal()) {
     <app-journal
     [selected_journal]="selected_journal()"
@@ -116,11 +116,11 @@ import { FooterComponent } from './footer/footer.component';
     </p>
     </header>
     } @else {
-    @if(sessionCheckError()) {
+    @if(startupError()) {
       <div class="w-full max-w-lg mx-auto mb-4 px-4">
         <div class="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-200 text-xs sm:text-sm flex items-center justify-between gap-3" role="alert">
-          <span>{{ sessionCheckError() }}</span>
-          <button type="button" (click)="checkSession()" class="px-2.5 py-1 rounded-lg bg-amber-200/70 dark:bg-amber-800/70 font-semibold text-xs shrink-0 cursor-pointer">
+          <span>{{ startupError() }}</span>
+          <button type="button" (click)="prepareFreshLogin()" class="px-2.5 py-1 rounded-lg bg-amber-200/70 dark:bg-amber-800/70 font-semibold text-xs shrink-0 cursor-pointer">
             Повторить
           </button>
         </div>
@@ -151,8 +151,8 @@ import { FooterComponent } from './footer/footer.component';
 export class AppComponent implements OnInit {
   selected_journal = signal("")
   isAuthenticated = signal(false);
-  isCheckingSession = signal(true);
-  sessionCheckError = signal('');
+  isPreparingLogin = signal(true);
+  startupError = signal('');
   private http = inject(HttpClient);
   private journalEntries = inject(JournalEntries);
   notifications = inject(NotificationService);
@@ -168,30 +168,23 @@ export class AppComponent implements OnInit {
   }
 
   async ngOnInit() {
-    await this.checkSession();
+    await this.prepareFreshLogin();
   }
 
-  async checkSession() {
-    this.isCheckingSession.set(true);
-    this.sessionCheckError.set('');
+  async prepareFreshLogin() {
+    this.isPreparingLogin.set(true);
+    this.startupError.set('');
+    this.journalEntries.endAuthenticatedSession();
     try {
-      const session = await firstValueFrom(this.http.get<{ authenticated: boolean }>('/api/auth/session'));
-      if (session.authenticated === true) {
-        await this.journalEntries.initializeAuthenticatedSession();
-        this.isAuthenticated.set(true);
-      }
-    } catch (error: unknown) {
+      await firstValueFrom(this.http.post('/api/auth/logout', {}));
       this.isAuthenticated.set(false);
-      const status = error instanceof HttpErrorResponse ? error.status : 0;
-      if (status === 503) {
-        this.sessionCheckError.set('Сервер авторизации не настроен (отсутствует GEMINI_API_KEY).');
-      } else if (status === 404 || status === 0) {
-        this.sessionCheckError.set('API авторизации недоступен. Убедитесь, что запущен сервер API.');
-      } else {
-        this.sessionCheckError.set('Не удалось проверить текущую сессию.');
-      }
+      this.selected_journal.set('');
+    } catch {
+      this.isAuthenticated.set(false);
+      this.selected_journal.set('');
+      this.startupError.set('Не удалось очистить предыдущую сессию. Проверьте доступность API и повторите попытку.');
     } finally {
-      this.isCheckingSession.set(false);
+      this.isPreparingLogin.set(false);
     }
   }
 
@@ -209,7 +202,7 @@ export class AppComponent implements OnInit {
   }
 
   async onAuthenticated() {
-    this.sessionCheckError.set('');
+    this.startupError.set('');
     await this.journalEntries.initializeAuthenticatedSession();
     if (!this.journalEntries.sessionExpired()) {
       this.isAuthenticated.set(true);
