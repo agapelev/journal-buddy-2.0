@@ -58,3 +58,4 @@
 - Перед коммитом задать `CRON_SECRET` в Vercel → Environment Variables (= любая длинная случайная строка, например `openssl rand -hex 32`), иначе cron-вызовы получат 403.
 - Проверки: `npm test -- --run`, `npm run lint`, `npm run build`.
 - **Статус прода (06.12):** Vercel KV `upstash-kv-emerald-park` подключён (`KV_REST_API_URL`/`KV_REST_API_TOKEN` в Production+Preview), `CRON_SECRET` задан. Деплой для проверки env-переменных.
+- **✅ Победа (06.12, подтверждено Левом в проде):** синхронизация записей в KV работает, Gemini отвечает. Подводные камни сессии: Vercel CLI 68 не матчит пофайловый `functions`-паттерн (только glob `api/**/*.js`); env-переменные подхватываются только новым деплоем из git; `REDIS_URL` для `@vercel/kv` не подходит — нужны `KV_REST_API_*`. Точка останова и открытые идеи — в `STATUS_PROJECT.md`, заметки агента — в `DEVIN.md`.
