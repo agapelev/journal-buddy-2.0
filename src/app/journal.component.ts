@@ -238,6 +238,10 @@ export class JournalComponent {
             this.answer = "⚠️ Вопрос слишком длинный или некорректный для обработки.";
             this.valid_answer = false;
             this.error_message = "Превышен допустимый размер запроса";
+        } else if(geminiOutput == "-4") {
+            this.answer = "⏳ Модель Gemini временно перегружена (пик спроса на стороне Google). Подождите минуту и повторите вопрос — записи сохранены.";
+            this.valid_answer = false;
+            this.error_message = "Gemini временно недоступна";
         } else {
             this.answer = geminiOutput;
             this.valid_answer = true;
@@ -267,6 +271,9 @@ export class JournalComponent {
             }
             if (statusCode === 400) {
                 return "-3";
+            }
+            if (statusCode === 503) {
+                return "-4";
             }
             console.error('Ошибка при запросе к Gemini:', error);
             return "-1";
