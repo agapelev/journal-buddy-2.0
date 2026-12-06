@@ -57,3 +57,4 @@
 - Удалены неиспользуемые эндпоинты `api/entries/delete.js`, `pin.js`, `update.js` — все мутации идут через `save.js` (полная перезапись документа).
 - Перед коммитом задать `CRON_SECRET` в Vercel → Environment Variables (= любая длинная случайная строка, например `openssl rand -hex 32`), иначе cron-вызовы получат 403.
 - Проверки: `npm test -- --run`, `npm run lint`, `npm run build`.
+- **Статус прода (06.12):** Vercel KV `upstash-kv-emerald-park` подключён (`KV_REST_API_URL`/`KV_REST_API_TOKEN` в Production+Preview), `CRON_SECRET` задан. Деплой для проверки env-переменных.
