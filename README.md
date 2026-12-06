@@ -121,7 +121,7 @@ GEMINI_API_KEY="ваш_ключ" node scripts/explain-ai.js
 2. Vercel автоматически считает настройки из [vercel.json](vercel.json):
    - **Build Command:** `npm run build`
    - **Output Directory:** `./dist/journal-with-gemini/browser`
-   - **Serverless Functions:** `api/**/*.js` (`memory: 128`, `maxDuration: 10`; для `api/ai/ask.js` — `maxDuration: 30`)
+   - **Serverless Functions:** `api/**/*.js` (`memory: 128`, `maxDuration: 30` — запас для длинных ответов Gemini в `/api/ai/ask`)
    - **Cron Jobs:** `GET /api/entries/prune` по расписанию `0 22 * * *` (03:00 по Алматы, UTC+5)
    - **SPA Rewrite:** `"/((?!api/).*)" → "/index.html"` (маршруты `/api/*` не перехватываются фронтендом).
 

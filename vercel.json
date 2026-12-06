@@ -4,10 +4,6 @@
   "functions": {
     "api/**/*.js": {
       "memory": 128,
-      "maxDuration": 10
-    },
-    "api/ai/ask.js": {
-      "memory": 128,
       "maxDuration": 30
     }
     },

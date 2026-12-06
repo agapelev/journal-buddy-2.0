@@ -52,7 +52,7 @@
 ### Журнальные функции, ретенция 90 дней и cron-очистка
 
 - Записи всех типов (`entry`/`question`/`answer`) поддерживают `pinned`, `id`, `kind`. UI: закрепить/открепить, редактирование в Markdown с живым предпросмотром (`marked`), удаление одной записи и кнопка «Удалить все записи» журнала с подтверждением.
-- `api/ai/ask.js`: модель возвращена на `gemini-2.5-flash` (3.6-flash снимается с поддержки); добавлен `generationConfig` — `temperature: 0.7`, `maxOutputTokens: 8192` для содержательных ответов. Таймаут в проде поднят до 25 с, `maxDuration` функции `api/ai/ask.js` — 30 с в `vercel.json`.
+- `api/ai/ask.js`: модель возвращена на `gemini-2.5-flash` (3.6-flash снимается с поддержки); добавлен `generationConfig` — `temperature: 0.7`, `maxOutputTokens: 8192` для содержательных ответов. Таймаут в проде поднят до 25 с, `maxDuration` всех функций `api/**` — 30 с в `vercel.json` (частный оверрайд по файлу Vercel CLI не матчит — `unused_function`).
 - Ретенция: `api/entries/prune.js` — `GET` только для Vercel Cron по `Authorization: Bearer $CRON_SECRET` (тайминг-безопасная сверка), `POST` — ручной запуск из приложения по cookie-сессии. Удаляет записи старше 90 дней, `pinned` сохраняются. Расписание в `vercel.json`: `0 22 * * *` (03:00 по Алматы, UTC+5). `api/entries/save.js` дополнительно отсекает старые незакреплённые записи при каждом сохранении.
 - Удалены неиспользуемые эндпоинты `api/entries/delete.js`, `pin.js`, `update.js` — все мутации идут через `save.js` (полная перезапись документа).
 - Перед коммитом задать `CRON_SECRET` в Vercel → Environment Variables (= любая длинная случайная строка, например `openssl rand -hex 32`), иначе cron-вызовы получат 403.
